@@ -2,6 +2,8 @@
 
 Receive notifications via Telegram or Gotify whenever a client connects or disconnects from a WireGuard tunnel.
 
+> 🎬 Video walkthrough: [Get a Telegram or Gotify alert when a WireGuard client connects or disconnects](https://www.youtube.com/watch?v=YvMNmV2XfXA)
+
 > 📖 Full write-up (how it works, design choices, limitations): [alfiosalanitri.it/projects/wireguard-client-connection-notification](https://www.alfiosalanitri.it/projects/wireguard-client-connection-notification)
 
 ## Installation and Setup

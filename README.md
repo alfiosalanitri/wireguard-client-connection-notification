@@ -39,6 +39,15 @@ wget https://raw.githubusercontent.com/alfiosalanitri/wireguard-client-connectio
 
    Optional: Integrate with `wgdashboard` to resolve peer public keys to client names. This is done via the `getWireguardConfigurationInfo` API: set `wgdashboard_api_url` to the base URL of your wgdashboard (e.g. `https://localhost:8080`) and `wgdashboard_api_key` to your API key.
 
+   Optional: Resolve client names from your WireGuard server configuration. Set `wg0_conf_path` to the path of your server config (e.g. `/etc/wireguard/wg0.conf`). The script reads the `# peer_<name>` comment placed before each `PublicKey` entry and uses it as the client name. This lookup runs first, before PiVPN keys and the wgdashboard API. Clients that were previously tracked under their sanitized public key are migrated automatically to the resolved name.
+
+   ```ini
+   [Peer]
+   # peer_laptop
+   PublicKey = AbC123...
+   AllowedIPs = 10.8.0.2/32
+   ```
+
 ### 3. Set Up Permissions and Schedule the Script
 
 1. Grant execution permissions to the main script:

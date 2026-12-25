@@ -8,6 +8,11 @@ notification_channel=both
 ; After X minutes the clients will be considered disconnected
 ; Choose a timeout greater then 5 minutes to limit many false positives
 timeout=5
+; Path to the WireGuard server configuration file (optional).
+; If set, peer names are read from the "# peer_<name>" comments preceding
+; each PublicKey in that file. Used before WGDashboard/PiVPN lookups.
+; Example: /etc/wireguard/wg0.conf
+wg0_conf_path=
 ; Wgdashboard API base URL (optional). If set, the script will call the API
 ; Example: https://your-wgdashboard-host
 wgdashboard_api_url=

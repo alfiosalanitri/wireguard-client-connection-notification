@@ -56,6 +56,7 @@ readonly TELEGRAM_CHAT_ID=$(awk -F'=' '/^chat=/ { print $2}' $1)
 readonly TELEGRAM_TOKEN=$(awk -F'=' '/^token=/ { print $2}' $1)
 
 readonly WGDASHBOARD_API_URL=$(awk -F'=' '/^wgdashboard_api_url=/ { print $2}' $1)
+readonly WG0_CONF_PATH=$(awk -F'=' '/^wg0_conf_path=/ { print $2}' $1)
 readonly WGDASHBOARD_API_KEY=$(awk -F'=' '/^wgdashboard_api_key=/ { print $2}' $1)
 readonly WGDASHBOARD_API_TTL=$(awk -F'=' '/^wgdashboard_api_ttl=/ { print $2}' $1 || echo "86400") # default 24 hours
 readonly WGDASHBOARD_API_RETRY_COUNT=$(awk -F'=' '/^wgdashboard_api_retry_count=/ { print $2}' $1 || echo "3") # default 3 retries
@@ -136,33 +137,51 @@ if [ -n "$WGDASHBOARD_API_URL" ] && [ -n "$WGDASHBOARD_API_KEY" ]; then
 	fi
 fi
 
+# Map peer public keys to names using the server wg0.conf, if configured.
+# Names are taken from the "# peer_<name>" comments before each PublicKey.
+declare -A PEER_NAMES=()
+if [ -n "$WG0_CONF_PATH" ] && [ -f "$WG0_CONF_PATH" ]; then
+	while read -r pubkey peer_name; do
+		if [ -n "$pubkey" ] && [ -n "$peer_name" ]; then
+			PEER_NAMES["$pubkey"]="$peer_name"
+		fi
+	done < <(awk '
+		/^[[:space:]]*#[[:space:]]*peer_/ { name=$2; sub(/^peer_/, "", name); next }
+		/^[[:space:]]*PublicKey[[:space:]]*=/ { print $3, name }
+	' "$WG0_CONF_PATH")
+fi
+
 while IFS= read -r LINE; do
 	public_key=$(awk '{ print $1 }' <<< "$LINE")
 	remote_ip=$(awk '{ print $3 }' <<< "$LINE" | awk -F':' '{print $1}')
 	last_seen=$(awk '{ print $5 }' <<< "$LINE")
 	# By default, the client name is just the sanitized public key containing only letters and numbers.
 	client_name=$(echo "$public_key" | sed 's/[^a-zA-Z0-9]//g')
-	client_name_by_public_key=""
+	client_name_by_public_key="${PEER_NAMES[$public_key]:-}"
+	if [ "" != "$client_name_by_public_key" ]; then
+		# resolved from the server wg0.conf
+		client_name=$client_name_by_public_key
 	# check if the wireguard directory keys exists (created by pivpn)
-	if [ -d "/etc/wireguard/keys/" ]; then
+	elif [ -d "/etc/wireguard/keys/" ]; then
 		# if the public_key is stored in the /etc/wireguard/keys/username_pub file, save the username in the client_name var
 		client_name_by_public_key=$(grep -R "$public_key" /etc/wireguard/keys/ | awk -F"/etc/wireguard/keys/|_pub:" '{print $2}' | sed -e 's./..g')
 		if [ "" != "$client_name_by_public_key" ]; then
 			client_name=$client_name_by_public_key
 		fi
-	else
-		# if client_name_by_public_key is empty, try to look up in wgdashboard via API (preferred)
-		if [ -z "$client_name_by_public_key" ]; then
-			if [ -n "$api_response" ]; then
-				# Search through cached peers data (one JSON object per line)
-				client_name_by_public_key=$(echo "$api_response" | grep "$public_key" | jq -r '.name' 2>/dev/null)
-				if [ -n "$client_name_by_public_key" ]; then
-					client_name=$client_name_by_public_key
-				fi
-			fi
+	elif [ -n "$api_response" ]; then
+		# if client_name_by_public_key is empty, try to look up in wgdashboard via API
+		client_name_by_public_key=$(echo "$api_response" | grep "$public_key" | jq -r '.name' 2>/dev/null)
+		if [ -n "$client_name_by_public_key" ]; then
+			client_name=$client_name_by_public_key
 		fi
 	fi
 	client_file="$CLIENTS_DIRECTORY/$client_name.txt"
+	legacy_client_file="$CLIENTS_DIRECTORY/$(echo "$public_key" | sed 's/[^a-zA-Z0-9]//g').txt"
+
+	# migrate a legacy state file named after the sanitized public key
+	if [ ! -f "$client_file" ] && [ -f "$legacy_client_file" ] && [ "$legacy_client_file" != "$client_file" ]; then
+		mv "$legacy_client_file" "$client_file"
+	fi
 
 	# create the client file if it does not exist.
 	if [ ! -f "$client_file" ]; then

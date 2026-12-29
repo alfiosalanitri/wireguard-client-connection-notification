@@ -12,6 +12,11 @@ if podman exec wireguard which wg >/dev/null 2>&1; then
 elif docker exec wireguard which wg >/dev/null 2>&1; then
     WG_CMD="docker exec wireguard wg"
 else
+    # not inside a container: the wg binary must be available on the host
+    if ! command -v wg >/dev/null 2>&1; then
+        printf "Sorry, but wireguard is required. Install it and try again.\n"
+        exit 1
+    fi
     WG_CMD="wg"
 fi
 

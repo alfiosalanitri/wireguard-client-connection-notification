@@ -8,9 +8,49 @@ Receive notifications via Telegram or Gotify whenever a client connects or disco
 
 ## Installation and Setup
 
-Follow these steps to set up the notification service on your WireGuard server.
+### Quick install
 
-### 1. Clone the Repository
+Run this command on your WireGuard server. It needs `curl`, cron and root privileges:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/alfiosalanitri/wireguard-client-connection-notification/v1.0.0/install.sh | sudo bash
+```
+
+If you prefer to read the script before running it:
+
+```bash
+curl -fsSL -O https://raw.githubusercontent.com/alfiosalanitri/wireguard-client-connection-notification/v1.0.0/install.sh
+less install.sh
+sudo bash install.sh
+```
+
+The installer:
+
+- puts the script in `/opt/wireguard-client-connection-notification`
+- creates the `.config` file there, readable only by root
+- runs the script every minute with `/etc/cron.d/wireguard-client-connection-notification`
+
+Then edit the configuration (see [Configure the Service](#2-configure-the-service) for the available options):
+
+```bash
+sudo nano /opt/wireguard-client-connection-notification/.config
+```
+
+**Update:** run the `install.sh` of the new version. Configuration and clients status are kept.
+
+**Uninstall:** `--uninstall` removes the cron job and keeps your data, `--purge` removes everything:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/alfiosalanitri/wireguard-client-connection-notification/v1.0.0/install.sh | sudo bash -s -- --uninstall
+```
+
+**Already installed manually?** If the root crontab already runs the script, the installer does not add a second cron job and tells you how to switch.
+
+## Manual installation
+
+Follow these steps if you prefer to set up everything by hand.
+
+### 1. Download the Files
 
 Start by getting the required files onto your server with `curl`:
 
@@ -73,6 +113,18 @@ wget https://raw.githubusercontent.com/alfiosalanitri/wireguard-client-connectio
 ### 4. Start Receiving Notifications
 
 Once everything is set up, the script will check for client connections or disconnections every minute and send a notification through your configured method.
+
+## Development
+
+The tests use fake `wg` and `docker` commands and never send notifications, so they don't need a WireGuard server. They require `bats`, `jq` and `shellcheck`:
+
+```bash
+make check   # lint and tests
+make test    # only the tests
+make lint    # only shellcheck
+```
+
+To publish a release, update the version in `install.sh` and in this file, then create the git tag with the same name.
 
 ## Acknowledgements
 

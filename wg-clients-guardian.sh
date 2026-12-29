@@ -225,15 +225,15 @@ while IFS= read -r LINE; do
 		fi
 	fi
 
-	# send notification to telegram
+	# send the notification: a failed channel must not stop the other one or the next clients
 	if [ "no" != "$send_notification" ]; then
 		printf "The client %s is %s\n" "$client_name" "$send_notification"
 		message="$client_name is $send_notification from ip address $remote_ip"
 		if [ "telegram" == "$NOTIFICATION_CHANNEL" ] || [ "both" == "$NOTIFICATION_CHANNEL" ]; then
-			curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" -F chat_id=$TELEGRAM_CHAT_ID -F text="🐉 Wireguard: \`$message\`" -F parse_mode="MarkdownV2" > /dev/null 2>&1
+			curl -s --max-time 10 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" -F chat_id=$TELEGRAM_CHAT_ID -F text="🐉 Wireguard: \`$message\`" -F parse_mode="MarkdownV2" > /dev/null 2>&1 || printf "Unable to reach Telegram.\n"
 		fi
 		if [ "gotify" == "$NOTIFICATION_CHANNEL" ] || [ "both" == "$NOTIFICATION_CHANNEL" ]; then
-			curl -X POST "${GOTIFY_HOST}/message" -H "accept: application/json" -H "Content-Type: application/json" -H "Authorization: Bearer ${GOTIFY_APP_TOKEN}" -d '{"message": "'"$message"'", "priority": 5, "title": "'"$GOTIFY_TITLE"'"}' > /dev/null 2>&1
+			curl --max-time 10 -X POST "${GOTIFY_HOST}/message" -H "accept: application/json" -H "Content-Type: application/json" -H "Authorization: Bearer ${GOTIFY_APP_TOKEN}" -d '{"message": "'"$message"'", "priority": 5, "title": "'"$GOTIFY_TITLE"'"}' > /dev/null 2>&1 || printf "Unable to reach Gotify.\n"
 		fi
 	else
 		printf "The client %s is %s, no notification will be sent.\n" "$client_name" "$(cat "$client_file")"

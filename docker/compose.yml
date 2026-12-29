@@ -1,0 +1,43 @@
+# Started by docker/lab.sh, that sets the variables for each scenario
+services:
+  server:
+    image: ${SERVER_IMAGE}
+    init: true
+    cap_add: [NET_ADMIN]
+    # only the docker and podman scenarios need it, to run a container inside the container
+    privileged: ${PRIVILEGED:-false}
+    environment:
+      SCENARIO: ${SCENARIO}
+      WGN_BASE_URL: file:///repo
+    volumes:
+      - ..:/repo:ro
+      - shared:/shared
+    healthcheck:
+      test: ["CMD", "test", "-e", "/shared/ready"]
+      interval: 1s
+      retries: 60
+
+  client:
+    image: wgn-client
+    init: true
+    cap_add: [NET_ADMIN]
+    volumes:
+      - shared:/shared
+
+  mock:
+    image: wgn-mock
+    init: true
+    volumes:
+      - shared:/shared
+    networks:
+      default:
+        # the script believes it is talking to Telegram
+        aliases: [api.telegram.org]
+
+volumes:
+  shared:
+
+networks:
+  default:
+    # no Internet access: nothing can reach the real services
+    internal: true

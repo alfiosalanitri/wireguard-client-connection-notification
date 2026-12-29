@@ -124,6 +124,38 @@ make test    # only the tests
 make lint    # only shellcheck
 ```
 
+If you have Docker you don't need to install those tools: use `make docker-check`.
+
+### Test lab with a real WireGuard
+
+The `docker` directory recreates the supported environments, with a WireGuard server and a client that really connect. You need a Linux kernel with the WireGuard module, Docker with Compose, and nothing else. Telegram, Gotify and WGDashboard are replaced by a fake service, and the containers have no Internet access.
+
+```bash
+make e2e                            # test all the scenarios in parallel
+make e2e SCENARIO="docker podman"   # only some of them
+```
+
+| Scenario | What it recreates |
+|---|---|
+| `debian`, `ubuntu`, `fedora` | WireGuard on the host, script started by the real cron |
+| `docker`, `podman` | WireGuard in a container named `wireguard` |
+| `wg0conf`, `pivpn`, `wgdashboard` | the sources of the client names |
+
+To work by hand in one environment:
+
+```bash
+docker/lab.sh up debian           # start it, install the script and connect the client
+docker/lab.sh run debian          # run the cron command once, show status and notifications
+docker/lab.sh disconnect debian   # then wait a minute and run it again
+docker/lab.sh connect debian
+docker/lab.sh shell debian        # open a shell on the server
+docker/lab.sh down debian         # remove it
+```
+
+The repository is mounted in `/repo`: after a change, run `bash /repo/install.sh` in the shell to update the installed script.
+
+The `docker` and `podman` scenarios use a privileged container, because they run a container inside another one.
+
 To publish a release, update the version in `install.sh` and in this file, then create the git tag with the same name.
 
 ## Acknowledgements

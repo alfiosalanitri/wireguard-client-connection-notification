@@ -1,0 +1,2 @@
+# "readonly VAR=$(...)" is used on purpose for the config constants
+disable=SC2155

@@ -12,6 +12,11 @@ if podman exec wireguard which wg >/dev/null 2>&1; then
 elif docker exec wireguard which wg >/dev/null 2>&1; then
     WG_CMD="docker exec wireguard wg"
 else
+    # not inside a container: the wg binary must be available on the host
+    if ! command -v wg >/dev/null 2>&1; then
+        printf "Sorry, but wireguard is required. Install it and try again.\n"
+        exit 1
+    fi
     WG_CMD="wg"
 fi
 
@@ -58,9 +63,12 @@ readonly TELEGRAM_TOKEN=$(awk -F'=' '/^token=/ { print $2}' $1)
 readonly WGDASHBOARD_API_URL=$(awk -F'=' '/^wgdashboard_api_url=/ { print $2}' $1)
 readonly WG0_CONF_PATH=$(awk -F'=' '/^wg0_conf_path=/ { print $2}' $1)
 readonly WGDASHBOARD_API_KEY=$(awk -F'=' '/^wgdashboard_api_key=/ { print $2}' $1)
-readonly WGDASHBOARD_API_TTL=$(awk -F'=' '/^wgdashboard_api_ttl=/ { print $2}' $1 || echo "86400") # default 24 hours
-readonly WGDASHBOARD_API_RETRY_COUNT=$(awk -F'=' '/^wgdashboard_api_retry_count=/ { print $2}' $1 || echo "3") # default 3 retries
-readonly WGDASHBOARD_API_RETRY_SLEEP=$(awk -F'=' '/^wgdashboard_api_retry_sleep=/ { print $2}' $1 || echo "5") # default 5 second
+WGDASHBOARD_API_TTL=$(awk -F'=' '/^wgdashboard_api_ttl=/ { print $2}' $1)
+readonly WGDASHBOARD_API_TTL=${WGDASHBOARD_API_TTL:-86400} # default 24 hours
+WGDASHBOARD_API_RETRY_COUNT=$(awk -F'=' '/^wgdashboard_api_retry_count=/ { print $2}' $1)
+readonly WGDASHBOARD_API_RETRY_COUNT=${WGDASHBOARD_API_RETRY_COUNT:-3} # default 3 retries
+WGDASHBOARD_API_RETRY_SLEEP=$(awk -F'=' '/^wgdashboard_api_retry_sleep=/ { print $2}' $1)
+readonly WGDASHBOARD_API_RETRY_SLEEP=${WGDASHBOARD_API_RETRY_SLEEP:-5} # default 5 seconds
 readonly WGDASHBOARD_API_CACHE_FILE="$CLIENTS_DIRECTORY/.api_cache"
 
 # Function to get cached API response if available and not expired
@@ -128,13 +136,10 @@ fetch_wgdashboard_api() {
 
 # Try wgdashboard API if configured
 if [ -n "$WGDASHBOARD_API_URL" ] && [ -n "$WGDASHBOARD_API_KEY" ]; then
-	# Try to get cached response first
-	api_response=$(get_cached_api_response)
-	
-	# If cache is expired or missing, fetch from API with retries
-	if [ -z "$api_response" ]; then
-		api_response=$(fetch_wgdashboard_api)
-	fi
+	# Use the cache while it is fresh, otherwise call the API. If the API is unreachable
+	# keep using the expired cache, so that clients do not change name in the meantime.
+	# "|| true" is needed because of "set -e": a missing name must not stop the script.
+	api_response=$(get_cached_api_response || fetch_wgdashboard_api || sed '1d' "$WGDASHBOARD_API_CACHE_FILE" 2>/dev/null || true)
 fi
 
 # Map peer public keys to names using the server wg0.conf, if configured.
@@ -185,14 +190,14 @@ while IFS= read -r LINE; do
 
 	# create the client file if it does not exist.
 	if [ ! -f "$client_file" ]; then
-		echo "offline" > $client_file
+		echo "offline" > "$client_file"
 	fi
 
 	# setup notification variable
 	send_notification="no"
 
 	# last client status
-	last_connection_status=$(cat $client_file)
+	last_connection_status=$(cat "$client_file")
 
 	# elapsed seconds from last connection
 	last_seen_seconds=$(date -d @"$last_seen" '+%s')
@@ -205,33 +210,33 @@ while IFS= read -r LINE; do
 
 		# if the previous state was online and the elapsed minutes are greater than TIMEOUT, the user is offline
 		if [ $last_seen_elapsed_minutes -gt $TIMEOUT ] && [ "online" == $last_connection_status ]; then
-			echo "offline" > $client_file
+			echo "offline" > "$client_file"
 			send_notification="disconnected"
 		# if the previous state was offline and the elapsed minutes are lower than timout, the user is online
 		elif [ $last_seen_elapsed_minutes -le $TIMEOUT ] && [ "offline" == $last_connection_status ]; then
-			echo "online" > $client_file
+			echo "online" > "$client_file"
 			send_notification="connected"
 		fi
 	else
 		# if the user is offline
 		if [ "offline" != "$last_connection_status" ]; then
-			echo "offline" > $client_file
+			echo "offline" > "$client_file"
 			send_notification="disconnected"
 		fi
 	fi
 
-	# send notification to telegram
+	# send the notification: a failed channel must not stop the other one or the next clients
 	if [ "no" != "$send_notification" ]; then
-		printf "The client %s is %s\n" $client_name $send_notification
+		printf "The client %s is %s\n" "$client_name" "$send_notification"
 		message="$client_name is $send_notification from ip address $remote_ip"
 		if [ "telegram" == "$NOTIFICATION_CHANNEL" ] || [ "both" == "$NOTIFICATION_CHANNEL" ]; then
-			curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" -F chat_id=$TELEGRAM_CHAT_ID -F text="🐉 Wireguard: \`$message\`" -F parse_mode="MarkdownV2" > /dev/null 2>&1
+			curl -s --max-time 10 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" -F chat_id=$TELEGRAM_CHAT_ID -F text="🐉 Wireguard: \`$message\`" -F parse_mode="MarkdownV2" > /dev/null 2>&1 || printf "Unable to reach Telegram.\n"
 		fi
 		if [ "gotify" == "$NOTIFICATION_CHANNEL" ] || [ "both" == "$NOTIFICATION_CHANNEL" ]; then
-			curl -X POST "${GOTIFY_HOST}/message" -H "accept: application/json" -H "Content-Type: application/json" -H "Authorization: Bearer ${GOTIFY_APP_TOKEN}" -d '{"message": "'"$message"'", "priority": 5, "title": "'"$GOTIFY_TITLE"'"}' > /dev/null 2>&1
+			curl --max-time 10 -X POST "${GOTIFY_HOST}/message" -H "accept: application/json" -H "Content-Type: application/json" -H "Authorization: Bearer ${GOTIFY_APP_TOKEN}" -d '{"message": "'"$message"'", "priority": 5, "title": "'"$GOTIFY_TITLE"'"}' > /dev/null 2>&1 || printf "Unable to reach Gotify.\n"
 		fi
 	else
-		printf "The client %s is %s, no notification will be sent.\n" $client_name $(cat $client_file)
+		printf "The client %s is %s, no notification will be sent.\n" "$client_name" "$(cat "$client_file")"
 	fi
 
 done <<< "$WIREGUARD_CLIENTS"

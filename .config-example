@@ -23,7 +23,7 @@ wgdashboard_api_key=
 wgdashboard_api_ttl=86400
 ; API retry count (optional). Number of times to retry the API call if it fails. Default: 3
 wgdashboard_api_retry_count=3
-; API retry sleep time in seconds (optional). How long to wait between retry attempts. Default: 1
+; API retry sleep time in seconds (optional). How long to wait between retry attempts. Default: 5
 wgdashboard_api_retry_sleep=5
 
 [telegram]
